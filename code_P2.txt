@@ -1,0 +1,106 @@
+var aoi = ee.Geometry.Rectangle([72.70, 18.80, 73.10, 19.40]);
+
+Map.centerObject(aoi, 10);
+Map.addLayer(aoi, {color: 'blue'}, 'Mumbai Boundary');
+
+var collection = ee.ImageCollection('LANDSAT/LC08/C02/T1_L2')
+  .filterBounds(aoi)
+  .filterDate('2023-01-01', '2023-12-31')
+  .filter(ee.Filter.lt('CLOUD_COVER', 40));
+
+print('Number of Images:', collection.size());
+
+var image = collection.median().clip(aoi);
+
+print('Available Bands:', image.bandNames());
+
+var sr = image.select([
+  'SR_B2',
+  'SR_B3',
+  'SR_B4',
+  'SR_B5',
+  'SR_B6',
+  'SR_B7'
+]).multiply(0.0000275)
+  .add(-0.2);
+
+Map.addLayer(
+  sr,
+  {
+    bands: ['SR_B4', 'SR_B3', 'SR_B2'],
+    min: 0,
+    max: 0.3
+  },
+  'RGB'
+);
+
+
+var ndvi = sr.normalizedDifference(['SR_B5', 'SR_B4']).rename('NDVI');
+
+Map.addLayer(
+  ndvi,
+  {
+    min: -0.2,
+    max: 1,
+    palette: ['white', 'yellow', 'green']
+  },
+  'NDVI'
+);
+
+var ndbi = sr.normalizedDifference(['SR_B6', 'SR_B5']).rename('NDBI');
+
+Map.addLayer(
+  ndbi,
+  {
+    min: -0.5,
+    max: 0.5,
+    palette: ['green', 'white', 'red']
+  },
+  'NDBI'
+);
+
+var lst = image.select('ST_B10')
+  .multiply(0.00341802)
+  .add(149.0)
+  .subtract(273.15)
+  .rename('LST');
+
+Map.addLayer(
+  lst,
+  {
+    min: 20,
+    max: 45,
+    palette: ['blue', 'cyan', 'green', 'yellow', 'orange', 'red']
+  },
+  'Land Surface Temperature'
+);
+
+
+var uhi = lst.gt(35);
+
+Map.addLayer(
+  uhi.updateMask(uhi),
+  {
+    palette: ['red']
+  },
+  'Urban Heat Island'
+);
+
+var stats = lst.reduceRegion({
+  reducer: ee.Reducer.mean(),
+  geometry: aoi,
+  scale: 30,
+  maxPixels: 1e13
+});
+
+print('Average Temperature (°C):', stats);
+
+Export.image.toDrive({
+  image: uhi,
+  description: 'Mumbai_UHI_2023',
+  folder: 'EarthEngine',
+  fileNamePrefix: 'Mumbai_UHI_2023',
+  region: aoi,
+  scale: 30,
+  maxPixels: 1e13
+});
